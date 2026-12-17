@@ -52,5 +52,12 @@
  "holoscan.nodrops": "Nothing: wrong tool?",
  "holoscan.noserver": "Drops: server has no mod",
  "holoscan.arrows": "Arrows: %s",
- "holoscan.meters": "%s m"
+ "holoscan.meters": "%s m",
+ "holoscan.brew.on": "Brewing: %s%% (%s s)",
+ "holoscan.brew.off": "Not brewing",
+ "holoscan.brew.fuel": "Fuel: %s/20",
+ "holoscan.anvil": "Anvil wear: %s%%",
+ "holoscan.table.shelves": "Bookshelves: %s/15",
+ "holoscan.table.level": "Up to level %s",
+ "holoscan.page": "Page %s of %s"
 }

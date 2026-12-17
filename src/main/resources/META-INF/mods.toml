@@ -4,7 +4,7 @@ license="All rights reserved"
 
 [[mods]]
 modId="holoscan"
-version="1.0.0"
+version="1.1.0"
 displayName="HoloScan: Advanced HUD (CAI:S-5.5)"
 description="Holographic always-on HUD"
 displayTest="IGNORE_ALL_VERSION"

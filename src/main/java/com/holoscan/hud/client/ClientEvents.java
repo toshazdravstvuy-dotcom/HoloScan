@@ -10,6 +10,8 @@ import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.animal.Animal;
 import net.minecraft.world.entity.projectile.ProjectileUtil;
 import net.minecraft.world.item.BowItem;
+import net.minecraft.world.item.CrossbowItem;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.phys.*;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.client.event.*;
@@ -31,8 +33,21 @@ public final class ClientEvents {
     private static Double savedSensitivity;
     private static int ticks;
 
-    static boolean drawingBow(Minecraft mc) {
-        return mc.player != null && mc.player.isUsingItem() && mc.player.getUseItem().getItem() instanceof BowItem;
+    /** The bow being drawn, or the crossbow being loaded or held loaded. Empty otherwise. */
+    static ItemStack weapon(Minecraft mc) {
+        if (mc.player == null) return ItemStack.EMPTY;
+        if (mc.player.isUsingItem()) {
+            ItemStack used = mc.player.getUseItem();
+            return used.getItem() instanceof BowItem || used.getItem() instanceof CrossbowItem ? used : ItemStack.EMPTY;
+        }
+        for (ItemStack s : new ItemStack[] {mc.player.getMainHandItem(), mc.player.getOffhandItem()})
+            if (s.getItem() instanceof CrossbowItem && CrossbowItem.isCharged(s)) return s;
+        return ItemStack.EMPTY;
+    }
+
+    /** A loaded crossbow zooms only while sneaking, so the wheel still switches slots. */
+    static boolean zooming(Minecraft mc) {
+        return !weapon(mc).isEmpty() && (mc.player.isUsingItem() || mc.player.isShiftKeyDown());
     }
 
     static boolean serverHasMod(Minecraft mc) {
@@ -44,6 +59,7 @@ public final class ClientEvents {
         Minecraft mc = Minecraft.getInstance();
         if (event.phase != TickEvent.Phase.END || mc.player == null || mc.level == null) return;
         ticks++;
+        Alerts.tick(mc);
         adjustSensitivity(mc);
 
         BlockPos previous = lookedBlock;
@@ -74,7 +90,7 @@ public final class ClientEvents {
 
     /** Slower mouse while zoomed; the player's own value is put back afterwards. */
     private static void adjustSensitivity(Minecraft mc) {
-        if (drawingBow(mc) && zoom > 1 && mc.screen == null) {
+        if (zooming(mc) && zoom > 1 && mc.screen == null) {
             if (savedSensitivity == null) savedSensitivity = mc.options.sensitivity().get();
             double curve = (savedSensitivity * 0.6 + 0.2) / Math.cbrt(zoom);
             mc.options.sensitivity().set(Math.max(0, (curve - 0.2) / 0.6));
@@ -99,12 +115,13 @@ public final class ClientEvents {
     public static void onLogout(ClientPlayerNetworkEvent.LoggingOut event) {
         restoreSensitivity(Minecraft.getInstance());
         Data.clear();
+        Alerts.clear();
         zoom = 1;
     }
 
     @SubscribeEvent
     public static void onScroll(InputEvent.MouseScrollingEvent event) {
-        if (!drawingBow(Minecraft.getInstance())) return;
+        if (!zooming(Minecraft.getInstance())) return;
         zoom = Math.max(1, Math.min(10, zoom + Math.signum(event.getScrollDelta())));
         event.setCanceled(true); // keep the bow selected
     }
@@ -112,7 +129,7 @@ public final class ClientEvents {
     @SubscribeEvent(priority = EventPriority.LOWEST)
     public static void onFov(ViewportEvent.ComputeFov event) {
         if (!event.usedConfiguredFov()) return; // leave the hand alone
-        if (drawingBow(Minecraft.getInstance())) event.setFOV(event.getFOV() / zoom);
+        if (zooming(Minecraft.getInstance())) event.setFOV(event.getFOV() / zoom);
         fov = event.getFOV();
     }
 

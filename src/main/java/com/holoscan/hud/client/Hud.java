@@ -6,11 +6,16 @@ import com.holoscan.hud.HoloScan;
 import java.util.List;
 import java.util.Map;
 import net.minecraft.client.Minecraft;
+import net.minecraftforge.common.brewing.BrewingRecipeRegistry;
+import net.minecraft.world.item.alchemy.PotionUtils;
+import net.minecraft.util.FormattedCharSequence;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.GlobalPos;
+import net.minecraft.nbt.ListTag;
+import net.minecraft.nbt.Tag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffectUtil;
@@ -56,7 +61,7 @@ final class Hud {
         g.pose().scale(scale, scale, 1f);
         Font font = mc.font;
 
-        compass(g, font, p, partial, w);
+        if (carries(p, Items.COMPASS, Data.enderCompass)) compass(g, font, p, partial, w);
         int y = world(g, font, mc, p, M);
         y = equipment(g, font, p, y);
         y = heldItem(g, font, p, y);
@@ -67,7 +72,9 @@ final class Hud {
         target(g, font, mc, w - RIGHT_W - M, ry);
 
         g.pose().popPose();
-        if (ClientEvents.drawingBow(mc)) sight(g, font, mc, p, partial, width, height);
+        ItemStack weapon = ClientEvents.weapon(mc);
+        Alerts.render(g, font, mc, partial, width, height);
+        if (!weapon.isEmpty()) sight(g, font, mc, p, weapon, partial, width, height);
     }
 
     // ---------------- top centre: compass tape ----------------
@@ -90,6 +97,11 @@ final class Hud {
             }
         }
         g.fill(x + cw / 2, M + 13, x + cw / 2 + 1, M + 18, 0xFF000000 | Holo.WHITE);
+        BlockPos at = p.blockPosition();
+        String xyz = "XYZ " + at.getX() + " " + at.getY() + " " + at.getZ();
+        int tw = font.width(xyz) + 12;
+        Holo.panel(g, font, (w - tw) / 2, M + 22, tw, 14, Holo.GREEN, null, 1f);
+        Holo.text(g, font, xyz, (w - tw) / 2 + 6, M + 25, Holo.GREEN);
     }
 
     // ---------------- left column ----------------
@@ -101,8 +113,6 @@ final class Hud {
         Level level = mc.level;
         BlockPos pos = p.blockPosition();
         List<String> lines = new java.util.ArrayList<>();
-        if (carries(p, Items.COMPASS, Data.enderCompass))
-            lines.add("XYZ " + pos.getX() + " " + pos.getY() + " " + pos.getZ());
         level.getBiome(pos).unwrapKey().ifPresent(k -> lines.add(Component.translatable(
                 "biome." + k.location().getNamespace() + "." + k.location().getPath()).getString()));
         long day = level.getDayTime() % 24000;
@@ -176,11 +186,29 @@ final class Hud {
         return y + h + 6;
     }
 
+    /** Enchantment lines taken from the tooltip, so other mods' levels, rarity and colors are kept. */
+    private static List<Component> enchantLines(ItemStack s) {
+        Map<Enchantment, Integer> ench = EnchantmentHelper.getEnchantments(s);
+        if (ench.isEmpty()) return List.of();
+        List<String> names = ench.keySet().stream()
+                .map(e -> Component.translatable(e.getDescriptionId()).getString()).toList();
+        return s.getTooltipLines(Minecraft.getInstance().player, TooltipFlag.Default.NORMAL).stream()
+                .skip(1)
+                .filter(line -> names.stream().anyMatch(n -> line.getString().contains(n)))
+                .toList();
+    }
+
+    private static List<FormattedCharSequence> wrap(Font font, List<Component> lines, int width) {
+        List<FormattedCharSequence> out = new java.util.ArrayList<>();
+        for (Component c : lines) out.addAll(font.split(c, width));
+        return out;
+    }
+
     /** Tool picked in the hotbar: enchantments and durability. */
     private static int heldItem(GuiGraphics g, Font font, LocalPlayer p, int y) {
         ItemStack s = p.getMainHandItem();
         if (s.isEmpty()) return y;
-        Map<Enchantment, Integer> ench = EnchantmentHelper.getEnchantments(s);
+        List<FormattedCharSequence> ench = wrap(font, enchantLines(s), LEFT_W - 8);
         if (!s.isDamageableItem() && ench.isEmpty()) return y;
         int color = s.isDamageableItem() ? Holo.level(durability(s)) : Holo.GREEN;
         int rows = ench.size() + (s.isDamageableItem() ? 1 : 0);
@@ -192,8 +220,8 @@ final class Hud {
                     s.getMaxDamage() - s.getDamageValue(), s.getMaxDamage()), M + 4, ly, color);
             ly += 10;
         }
-        for (Map.Entry<Enchantment, Integer> e : ench.entrySet()) {
-            Holo.text(g, font, e.getKey().getFullname(e.getValue()).getString(), M + 4, ly, Holo.WHITE);
+        for (FormattedCharSequence line : ench) {
+            g.drawString(font, line, M + 4, ly, 0xFF000000 | Holo.WHITE, false);
             ly += 10;
         }
         return y + h + 6;
@@ -313,13 +341,76 @@ final class Hud {
                 || s.getItem() instanceof KnowledgeBookItem;
     }
 
-    private static String describeBook(ItemStack s) {
-        StringBuilder out = new StringBuilder(s.getHoverName().getString());
-        if (s.is(Items.WRITTEN_BOOK) && s.hasTag())
-            out.append(" - ").append(s.getTag().getString("author"));
-        EnchantmentHelper.getEnchantments(s).forEach((e, lvl) ->
-                out.append(": ").append(e.getFullname(lvl).getString()));
-        return out.toString();
+    private static List<Component> describeBook(ItemStack s) {
+        List<Component> out = new java.util.ArrayList<>();
+        String name = s.getHoverName().getString();
+        if (s.is(Items.WRITTEN_BOOK) && s.hasTag()) name += " - " + s.getTag().getString("author");
+        out.add(Component.literal(name));
+        out.addAll(enchantLines(s));
+        return out;
+    }
+
+    private static List<FormattedCharSequence> bookLines(Font font, List<ItemStack> items) {
+        List<Component> all = new java.util.ArrayList<>();
+        for (ItemStack s : items) if (isBook(s)) all.addAll(describeBook(s));
+        if (all.isEmpty()) all.add(Component.literal(tr("nobooks")));
+        return wrap(font, all, RIGHT_W - 8);
+    }
+
+    /** Text of the page the lectern is open at. */
+    private static List<Component> pageLines(ItemStack book, int page) {
+        List<Component> out = new java.util.ArrayList<>();
+        if (!book.hasTag()) return out;
+        ListTag pages = book.getTag().getList("pages", Tag.TAG_STRING);
+        if (page < 0 || page >= pages.size()) return out;
+        out.add(Component.literal(tr("page", page + 1, pages.size())));
+        String raw = pages.getString(page);
+        Component text = null;
+        if (book.is(Items.WRITTEN_BOOK)) { // signed books store pages as JSON
+            try {
+                text = Component.Serializer.fromJson(raw);
+            } catch (RuntimeException e) {
+                text = null;
+            }
+        }
+        out.add(text != null ? text : Component.literal(raw));
+        return out;
+    }
+
+    private static List<Component> brewLines(Data.BlockReply reply) {
+        List<Component> out = new java.util.ArrayList<>();
+        int left = reply.cook();
+        out.add(Component.literal(left > 0 ? tr("brew.on", (400 - left) * 100 / 400, (left + 19) / 20) : tr("brew.off")));
+        out.add(Component.literal(tr("brew.fuel", reply.burn())));
+        List<ItemStack> items = reply.items();
+        if (items.size() < 4) return out;
+        java.util.Set<String> seen = new java.util.HashSet<>();
+        for (int i = 0; i < 3; i++) {
+            ItemStack result = BrewingRecipeRegistry.getOutput(items.get(i), items.get(3));
+            if (result.isEmpty()) continue;
+            String name = result.getHoverName().getString();
+            if (!seen.add(name)) continue;
+            out.add(Component.literal("> " + name));
+            for (MobEffectInstance e : PotionUtils.getMobEffects(result)) {
+                String line = "  " + e.getEffect().getDisplayName().getString();
+                if (e.getAmplifier() > 0) line += " " + (e.getAmplifier() + 1);
+                if (e.getDuration() > 20) line += " " + MobEffectUtil.formatDuration(e, 1f).getString();
+                out.add(Component.literal(line));
+            }
+        }
+        return out;
+    }
+
+    /** Bookshelf count as the vanilla enchanting table sees it. */
+    private static int shelves(Level level, BlockPos pos) {
+        float power = 0;
+        for (BlockPos offset : EnchantmentTableBlock.BOOKSHELF_OFFSETS) {
+            if (EnchantmentTableBlock.isValidBookShelf(level, pos, offset)) {
+                BlockPos at = pos.offset(offset);
+                power += level.getBlockState(at).getEnchantPowerBonus(level, at);
+            }
+        }
+        return Math.min(15, (int) power);
     }
 
     private static void block(GuiGraphics g, Font font, Minecraft mc, BlockPos pos, int x, int y) {
@@ -342,6 +433,14 @@ final class Hud {
         if (infested) lines.add(tr("infested"));
         if (signal > 0 || state.isSignalSource()) lines.add(tr("signal", signal));
         if (crop != null) lines.add(crop);
+        if (state.is(Blocks.ANVIL)) lines.add(tr("anvil", 0));
+        if (state.is(Blocks.CHIPPED_ANVIL)) lines.add(tr("anvil", 33));
+        if (state.is(Blocks.DAMAGED_ANVIL)) lines.add(tr("anvil", 66));
+        if (state.getBlock() instanceof EnchantmentTableBlock) {
+            int n = shelves(mc.level, pos);
+            lines.add(tr("table.shelves", n));
+            lines.add(tr("table.level", 8 + n / 2 + n));
+        }
 
         List<ItemStack> crafts = storage ? List.of() : BlockFacts.crafts(state.getBlock().asItem());
         List<Data.Drop> drops = reply == null || storage ? List.of() : reply.drops();
@@ -350,12 +449,21 @@ final class Hud {
         int h = 16 + lines.size() * 10;
         int rows = 0;
         boolean books = false;
+        List<FormattedCharSequence> extra = List.of();
         if (storage && reply.status() == Data.ITEMS) {
             books = state.getBlock() instanceof ChiseledBookShelfBlock || state.getBlock() instanceof LecternBlock;
             rows = (reply.items().size() + reply.columns() - 1) / reply.columns();
             h += rows * 18 + 4;
-            if (reply.cookTotal() > 0) h += 14;
-            if (books) h += 10 * (int) Math.max(1, reply.items().stream().filter(Hud::isBook).count());
+            boolean brewing = state.getBlock() instanceof BrewingStandBlock;
+            if (books) extra = bookLines(font, reply.items());
+            if (state.getBlock() instanceof LecternBlock && !reply.items().isEmpty()) {
+                List<FormattedCharSequence> all = new java.util.ArrayList<>(extra);
+                all.addAll(wrap(font, pageLines(reply.items().get(0), reply.cook()), RIGHT_W - 8));
+                extra = all.subList(0, Math.min(all.size(), 20)); // keep the panel on screen
+            }
+            if (brewing) extra = wrap(font, brewLines(reply), RIGHT_W - 8);
+            if (reply.cookTotal() > 0 && !brewing) h += 14;
+            h += 10 * extra.size();
         } else if (storage) {
             h += 12;
         } else {
@@ -379,20 +487,14 @@ final class Hud {
                 return;
             }
             ly = slots(g, font, reply.items(), reply.columns(), x + 5, ly + 2) + 2;
-            if (reply.cookTotal() > 0) {
+            if (reply.cookTotal() > 0 && !(state.getBlock() instanceof BrewingStandBlock)) {
                 Holo.text(g, font, tr(reply.burn() > 0 ? "furnace.on" : "furnace.off"), x + 4, ly, Holo.GREEN);
                 Holo.bar(g, x + 4, ly + 10, RIGHT_W - 8, reply.cook() / (float) reply.cookTotal(), Holo.AMBER);
                 ly += 14;
             }
-            if (books) {
-                boolean any = false;
-                for (ItemStack s : reply.items()) {
-                    if (!isBook(s)) continue;
-                    Holo.text(g, font, font.plainSubstrByWidth(describeBook(s), RIGHT_W - 8), x + 4, ly, Holo.WHITE);
-                    ly += 10;
-                    any = true;
-                }
-                if (!any) Holo.text(g, font, tr("nobooks"), x + 4, ly, Holo.WHITE);
+            for (FormattedCharSequence line : extra) {
+                g.drawString(font, line, x + 4, ly, 0xFF000000 | Holo.WHITE, false);
+                ly += 10;
             }
             return;
         }
@@ -434,7 +536,8 @@ final class Hud {
         return new double[] {w / 2.0 + sx / z * k, h / 2.0 - sy / z * k};
     }
 
-    private static void sight(GuiGraphics g, Font font, Minecraft mc, LocalPlayer p, float partial, int w, int h) {
+    private static void sight(GuiGraphics g, Font font, Minecraft mc, LocalPlayer p, ItemStack weapon, float partial,
+                              int w, int h) {
         int cx = w / 2, cy = h / 2, c = Holo.argb(0xDD, Holo.GREEN);
         int r = Math.min(w, h) / 5;
         for (int i = 0; i < 72; i++) {
@@ -446,10 +549,15 @@ final class Hud {
         g.fill(cx + 8, cy, cx + r, cy + 1, c);
         g.fill(cx, cy + 8, cx + 1, cy + r, c);
 
-        float power = BowItem.getPowerForTime(p.getTicksUsingItem());
-        Holo.text(g, font, "x" + (int) ClientEvents.zoom, cx + r + 6, cy - 14, Holo.WHITE);
+        boolean crossbow = weapon.getItem() instanceof CrossbowItem;
+        boolean loaded = crossbow && CrossbowItem.isCharged(weapon);
+        boolean firework = loaded && CrossbowItem.containsChargedProjectile(weapon, Items.FIREWORK_ROCKET);
+        float power = !crossbow ? BowItem.getPowerForTime(p.getTicksUsingItem())
+                : loaded ? 1f : Math.min(1f, p.getTicksUsingItem() / (float) CrossbowItem.getChargeDuration(weapon));
+        double speed = crossbow ? 3.15 : power * 3.0;
+        Holo.text(g, font, "x" + (ClientEvents.zooming(mc) ? (int) ClientEvents.zoom : 1), cx + r + 6, cy - 14, Holo.WHITE);
         boolean infinite = p.getAbilities().instabuild
-                || EnchantmentHelper.getItemEnchantmentLevel(Enchantments.INFINITY_ARROWS, p.getUseItem()) > 0;
+                || (!crossbow && EnchantmentHelper.getItemEnchantmentLevel(Enchantments.INFINITY_ARROWS, weapon) > 0);
         int arrows = 0;
         for (int i = 0; i < p.getInventory().getContainerSize(); i++) {
             ItemStack s = p.getInventory().getItem(i);
@@ -461,9 +569,9 @@ final class Hud {
 
         // same physics as a vanilla arrow: move, drag 0.99, gravity 0.05
         Vec3 pos = p.getEyePosition(partial).add(0, -0.1, 0);
-        Vec3 v = p.getViewVector(partial).scale(power * 3.0);
+        Vec3 v = p.getViewVector(partial).scale(speed);
         Level level = p.level();
-        for (int tick = 0; tick < 100 && power >= 0.1f; tick++) {
+        for (int tick = 0; tick < 100 && power >= 0.1f && !firework; tick++) {
             Vec3 next = pos.add(v);
             HitResult wall = level.clip(new ClipContext(pos, next,
                     ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, p));

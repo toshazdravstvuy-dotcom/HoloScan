@@ -39,6 +39,7 @@ final class Inspector {
                 status = Data.ITEMS;
                 columns = 1;
                 items.add(lectern.getBook().copy());
+                cook = lectern.getPage(); // for a lectern this field carries the open page
             } else if (be instanceof ChiseledBookShelfBlockEntity shelf) {
                 box = shelf;
                 columns = 3;
@@ -61,6 +62,11 @@ final class Inspector {
                             : (Container) be;
                     if (be instanceof HopperBlockEntity || be instanceof BrewingStandBlockEntity) columns = 5;
                     else if (be instanceof DispenserBlockEntity || be instanceof AbstractFurnaceBlockEntity) columns = 3;
+                    if (be instanceof BrewingStandBlockEntity) {
+                        cook = Math.max(0, a.getShort("BrewTime"));
+                        total = 400;
+                        burn = Math.max(0, a.getByte("Fuel"));
+                    }
                     if (be instanceof AbstractFurnaceBlockEntity) {
                         cook = Math.max(0, a.getShort("CookTime"));
                         total = Math.max(0, a.getShort("CookTimeTotal"));

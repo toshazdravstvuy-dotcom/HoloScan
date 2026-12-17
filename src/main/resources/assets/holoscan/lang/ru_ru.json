@@ -52,5 +52,12 @@
  "holoscan.nodrops": "Ничего: не тот инструмент?",
  "holoscan.noserver": "Дроп: на сервере нет мода",
  "holoscan.arrows": "Стрелы: %s",
- "holoscan.meters": "%s м"
+ "holoscan.meters": "%s м",
+ "holoscan.brew.on": "Варка: %s%% (%s с)",
+ "holoscan.brew.off": "Варка не идёт",
+ "holoscan.brew.fuel": "Топливо: %s/20",
+ "holoscan.anvil": "Износ наковальни: %s%%",
+ "holoscan.table.shelves": "Книжные полки: %s/15",
+ "holoscan.table.level": "Чары до уровня %s",
+ "holoscan.page": "Страница %s из %s"
 }
