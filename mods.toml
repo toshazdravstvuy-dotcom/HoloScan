@@ -1,0 +1,24 @@
+modLoader="javafml"
+loaderVersion="[47,)"
+license="All rights reserved"
+
+[[mods]]
+modId="holoscan"
+version="1.2.0"
+displayName="HoloScan: Advanced HUD (CAI:S-5.5)"
+description="Holographic always-on HUD"
+displayTest="IGNORE_ALL_VERSION"
+
+[[dependencies.holoscan]]
+modId="forge"
+mandatory=true
+versionRange="[47,)"
+ordering="NONE"
+side="BOTH"
+
+[[dependencies.holoscan]]
+modId="minecraft"
+mandatory=true
+versionRange="[1.20.1,1.21)"
+ordering="NONE"
+side="BOTH"
